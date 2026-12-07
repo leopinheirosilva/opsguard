@@ -1,0 +1,42 @@
+version: "1.0"
+default_currency: "BRL"
+min_confidence_threshold: 0.85
+
+categories:
+  REEMBOLSO:
+    description: "Solicitações de reembolso de despesas operacionais, médicas ou de viagem."
+    requires_positive_amount: true
+    max_amount: "15000.00"
+    auto_approve_limit: "1500.00"
+    required_extracted_fields:
+      - expense_date
+      - expense_category
+      - merchant_name
+
+  AJUSTE_CADASTRAL:
+    description: "Atualização de dados cadastrais, endereço, telefone ou dados de contato."
+    requires_positive_amount: false
+    max_amount: null
+    auto_approve_limit: null
+    required_extracted_fields:
+      - target_field
+      - change_reason
+
+  SINISTRO:
+    description: "Abertura ou acompanhamento de sinistro operacional ou securitário."
+    requires_positive_amount: true
+    max_amount: "50000.00"
+    auto_approve_limit: "3000.00"
+    required_extracted_fields:
+      - incident_date
+      - incident_type
+      - policy_or_contract_id
+
+  CANCELAMENTO:
+    description: "Pedidos de cancelamento de contrato, apólice ou serviço recorrente."
+    requires_positive_amount: false
+    max_amount: "5000.00"
+    auto_approve_limit: "0.00"
+    required_extracted_fields:
+      - contract_id
+      - cancellation_reason

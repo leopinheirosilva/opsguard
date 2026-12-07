@@ -46,12 +46,16 @@ select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]
 "tests/**/*.py" = ["S101"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 mypy_path = "."
 explicit_package_bases = true
 warn_unreachable = true
 warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = ["openpyxl", "openpyxl.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
