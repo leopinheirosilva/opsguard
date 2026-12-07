@@ -54,7 +54,7 @@ warn_unreachable = true
 warn_unused_configs = true
 
 [[tool.mypy.overrides]]
-module = ["openpyxl", "openpyxl.*"]
+module = ["openpyxl", "openpyxl.*", "google", "google.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -69,3 +69,10 @@ omit = ["tests/*"]
 
 [tool.coverage.report]
 show_missing = true
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.12"
+include = ["src", "tests"]
+exclude = ["**/__pycache__", ".venv"]
