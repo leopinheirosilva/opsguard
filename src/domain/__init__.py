@@ -8,12 +8,20 @@ from src.domain.exceptions import (
     OpsGuardError,
     ValidationDomainError,
 )
+from src.domain.schemas import (
+    NormalizedRequestSchema,
+    RawRequestSchema,
+    TriageResultSchema,
+)
 
 __all__ = [
     "CompensationFailedError",
     "ExternalIntegrationError",
     "LowConfidenceTriageError",
+    "NormalizedRequestSchema",
     "OpsGuardError",
     "ProcessingStatus",
+    "RawRequestSchema",
+    "TriageResultSchema",
     "ValidationDomainError",
 ]
