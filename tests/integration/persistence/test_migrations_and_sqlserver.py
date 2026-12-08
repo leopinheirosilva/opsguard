@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+import uuid
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -10,7 +13,20 @@ from alembic.config import Config
 from sqlalchemy import inspect
 
 from alembic import command
-from src.persistence.database import create_db_engine, verify_connection
+from src.ai.guardrails import TriageDecision
+from src.ai.triage_service import TriageService
+from src.config.rules_loader import load_business_rules
+from src.domain.enums import ProcessingStatus
+from src.domain.schemas import NormalizedRequestSchema, TriageResultSchema
+from src.persistence.database import (
+    create_db_engine,
+    create_session_factory,
+    session_scope,
+    verify_connection,
+)
+from src.persistence.repositories import AuditEventRepository, ProcessingRecordRepository
+from src.pipeline.destination_client import CompensationResult, DestinationDispatchResult
+from src.pipeline.orchestrator import OutcomeAction, PipelineOrchestrator
 
 
 def _build_alembic_config(database_url: str) -> Config:
@@ -75,3 +91,77 @@ def test_alembic_upgrade_sqlserver_when_available(monkeypatch: pytest.MonkeyPatc
         "manual_review_queue",
         "compensation_dead_letters",
     }.issubset(tables)
+
+    # Exercise live SQL Server persistence and idempotency roundtrip
+    class _SqlServerStubLLM:
+        provider_name = "stub-llm"
+        model_name = "stub-model"
+
+        def classify(self, system_prompt: str, user_prompt: str) -> TriageResultSchema:
+            assert system_prompt
+            assert user_prompt
+            return TriageResultSchema(
+                request_type="REEMBOLSO",
+                extracted_fields={
+                    "expense_date": "2026-05-10",
+                    "expense_category": "viagem",
+                    "merchant_name": "Hotel SQL",
+                },
+                confidence_score=0.95,
+            )
+
+    class _SqlServerStubDest:
+        def dispatch(
+            self,
+            *,
+            idempotency_key: str,
+            request: NormalizedRequestSchema,
+            decision: TriageDecision,
+            correlation_id: str | None = None,
+        ) -> DestinationDispatchResult:
+            return DestinationDispatchResult(external_reference="SQL-REF-1", status_code=201)
+
+        def compensate(
+            self,
+            *,
+            idempotency_key: str,
+            external_reference: str | None,
+            reason: str,
+            correlation_id: str | None = None,
+        ) -> CompensationResult:
+            return CompensationResult(compensated=True, external_reference=external_reference)
+
+    session_factory = create_session_factory(engine)
+    rules = load_business_rules(Path("config/rules.yaml"))
+    orchestrator = PipelineOrchestrator(
+        session_factory=session_factory,
+        triage_service=TriageService(llm_client=_SqlServerStubLLM(), rules=rules),
+        destination_client=_SqlServerStubDest(),
+    )
+    req = NormalizedRequestSchema(
+        source_system="sqlserver_ci",
+        external_id=f"CI-{uuid.uuid4()}",
+        document="52998224725",
+        description="Teste integração SQL Server",
+        amount=Decimal("250.00"),
+        occurrence_date=date(2026, 5, 10),
+    )
+
+    first = orchestrator.process_record(req, batch_id="sqlserver-ci-1")
+    assert first.action == OutcomeAction.COMMITTED
+    assert first.status == ProcessingStatus.COMMITTED
+
+    second = orchestrator.process_record(req, batch_id="sqlserver-ci-2")
+    assert second.action == OutcomeAction.SKIPPED_CHECKPOINT
+
+    with session_scope(session_factory) as session:
+        rec = ProcessingRecordRepository().get_by_idempotency_key(session, first.idempotency_key)
+        assert rec is not None
+        assert rec.status == ProcessingStatus.COMMITTED.value
+        events = AuditEventRepository().list_by_idempotency_key(session, first.idempotency_key)
+        assert [e.to_status for e in events] == [
+            "RECEIVED",
+            "VALIDATED",
+            "AI_CLASSIFIED",
+            "COMMITTED",
+        ]

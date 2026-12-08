@@ -140,3 +140,36 @@ def test_guardrails_routes_unknown_category_and_missing_required_amount() -> Non
     )
     assert missing_amount.target_status == ProcessingStatus.MANUAL_REVIEW
     assert ReviewReason.MISSING_REQUIRED_AMOUNT in missing_amount.review_reasons
+
+
+def test_guardrails_coerces_json_string_and_extracted_amount_edge_cases() -> None:
+    rules = load_business_rules(Path("config/rules.yaml"))
+    guardrails = TriageGuardrails(rules)
+
+    # JSON string input + amount extracted from extracted_fields + empty collection treated missing
+    json_payload = (
+        '{"request_type": "REEMBOLSO", "extracted_fields": {'
+        '"expense_date": "2026-05-10", "expense_category": "viagem", '
+        '"merchant_name": [], "amount": "R$ 2.000,00"}, '
+        '"confidence_score": 0.91}'
+    )
+    decision = guardrails.evaluate(_make_request(amount=None), json_payload)
+    assert decision.target_status == ProcessingStatus.MANUAL_REVIEW
+    assert decision.effective_amount == Decimal("2000.00")
+    assert ReviewReason.MISSING_REQUIRED_ENTITY in decision.review_reasons
+    assert ReviewReason.ABOVE_APPROVAL_LIMIT in decision.review_reasons
+
+    # Invalid extracted amount + unknown category with low confidence
+    unknown_low = guardrails.evaluate(
+        _make_request(amount=None),
+        {
+            "request_type": "OUTRO",
+            "extracted_fields": {"amount": "not-a-number"},
+            "confidence_score": 0.40,
+        },
+    )
+    assert unknown_low.effective_amount is None
+    assert unknown_low.review_reasons == (
+        ReviewReason.UNKNOWN_CATEGORY,
+        ReviewReason.LOW_CONFIDENCE,
+    )
